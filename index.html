@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#f6f5ef">
+  <title>私のニュース</title>
+  <link rel="stylesheet" href="./style.css">
+  <script defer src="./app.js"></script>
+</head>
+<body>
+  <main>
+    <header class="masthead">
+      <h1>私のニュース</h1>
+      <button id="open-settings" type="button" aria-controls="settings" aria-expanded="true">好みを設定</button>
+    </header>
+    <section id="settings" aria-labelledby="settings-title">
+      <h2 id="settings-title">読みたいニュースを選ぶ</h2>
+      <form id="preferences">
+        <fieldset>
+          <legend>ジャンル</legend>
+          <div id="topics"></div>
+        </fieldset>
+        <label for="include">読みたいキーワード</label>
+        <input id="include" placeholder="例：宇宙、生成AI" autocomplete="off">
+        <label for="exclude">避けたいキーワード</label>
+        <input id="exclude" placeholder="例：選挙、芸能" autocomplete="off">
+        <p class="hint">キーワードは読点やカンマで区切ります。読みたいキーワードを指定すると、ジャンル内でも一致する記事だけを表示します。</p>
+        <button class="primary" type="submit">保存してニュースを見る</button>
+      </form>
+    </section>
+    <section aria-labelledby="feed-title">
+      <div class="feed-header">
+        <h2 id="feed-title">あなたのフィード</h2>
+        <button id="refresh" type="button" hidden>更新</button>
+      </div>
+      <p id="status" role="status"></p>
+      <div id="articles"></div>
+    </section>
+  </main>
+</body>
+</html>
