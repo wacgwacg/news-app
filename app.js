@@ -3,10 +3,11 @@ const labels = {
   entertainment: 'エンタメ', it: 'IT', science: '科学', local: '地域',
 };
 const storageKey = 'my-news-preferences-v1';
+const snapshotKey = 'my-news-live-snapshot-v1';
 const settings = document.querySelector('#settings');
 const settingsButton = document.querySelector('#open-settings');
 const pullStatus = document.querySelector('#pull-status');
-const requestUpdate = document.querySelector('#request-update');
+const refreshEndpoint = document.querySelector('meta[name="refresh-endpoint"]').content;
 const feedTabs = document.querySelector('#feed-tabs');
 const statusText = document.querySelector('#status');
 const articleList = document.querySelector('#articles');
@@ -21,7 +22,7 @@ let searchableArticles = [];
 let pending;
 let failed = [];
 let updatedAt = '';
-let publishedAt = 0;
+let snapshot;
 let trends = null;
 let storageError = false;
 let activeTopic = '';
@@ -306,46 +307,53 @@ function render() {
   setStatus(message + timestamp + (!activeTopic && failed.length ? ` 一部のジャンルを取得できませんでした（${failed.map(id => labels[id]).join('、')}）。` : ''));
 }
 
+function showSnapshot(result) {
+  snapshot = result;
+  renderMarket(result.market);
+  searchableArticles = [...result.articles].sort((a, b) => (Date.parse(b.date) || 0) - (Date.parse(a.date) || 0));
+  updatedAt = formatTimestamp(result.updatedAt);
+  trends = result.trends;
+  feedReady = true;
+  showFilteredNews();
+}
+
+function showFilteredNews() {
+  const selected = new Set(preferences.topics);
+  const matchesTopic = topic => !selected.size || selected.has(topic);
+  articles = searchableArticles.filter(article => matchesTopic(article.topic));
+  failed = snapshot.failed.filter(matchesTopic);
+  render();
+}
+
 async function load(mode = 'initial') {
-  if (mode !== 'initial' && pending) return;
-  pending?.abort();
-  pending = undefined;
-  requestUpdate.hidden = mode !== 'manual';
-  if (mode === 'initial') {
-    feedReady = false;
-    articleList.replaceChildren();
-  }
+  if (pending) return;
   const controller = new AbortController();
   pending = controller;
-  if (mode === 'initial' || !feedReady) setStatus('データを取得しています…');
-  const query = new URLSearchParams();
-  preferences.topics.forEach(topic => query.append('topic', topic));
-  query.set('refresh', String(Date.now()));
+  const refresh = mode === 'manual';
+  setStatus(refresh ? 'ニュースとファイナンス情報を更新しています…' : 'データを取得しています…');
   try {
-    const response = await fetch('./news.json?' + query, { signal: controller.signal, cache: 'no-cache' });
+    const response = await fetch(refresh ? refreshEndpoint : './news.json', {
+      method: refresh ? 'POST' : 'GET', signal: controller.signal, cache: 'no-cache',
+    });
     if (!response.ok) throw new Error('Feed unavailable');
     const result = await response.json();
-    if (controller.signal.aborted) return;
-    const timestamp = Date.parse(result.updatedAt);
-    if (mode !== 'initial' && feedReady && timestamp && timestamp <= publishedAt) {
-      setStatus(`公開済みのデータを表示しています（最終取得 ${updatedAt}）。`);
+    if (!Array.isArray(result.articles) || !Array.isArray(result.failed)) throw new Error('Invalid update');
+    if (snapshot && !refresh && Date.parse(result.updatedAt) <= Date.parse(snapshot.updatedAt)) {
+      render();
       return;
     }
-    renderMarket(result.market);
-    const selected = new Set(preferences.topics);
-    const matchesTopic = topic => !selected.size || selected.has(topic);
-    searchableArticles = result.articles.sort((a, b) => (Date.parse(b.date) || 0) - (Date.parse(a.date) || 0));
-    articles = searchableArticles.filter(article => matchesTopic(article.topic));
-    failed = result.failed.filter(matchesTopic);
-    publishedAt = timestamp;
-    updatedAt = formatTimestamp(result.updatedAt);
-    trends = result.trends;
-    feedReady = true;
-    render();
+    if (refresh) {
+      result.market = result.market?.map(quote => {
+        const previous = snapshot?.market?.find(entry => entry.url === quote.url && entry.value);
+        return !quote.value && previous ? { ...previous, stale: true } : quote;
+      });
+      try { localStorage.setItem(snapshotKey, JSON.stringify(result)); } catch { /* Display the response even if storage is full. */ }
+    }
+    showSnapshot(result);
   } catch {
-    if (!controller.signal.aborted) setStatus('データを取得できませんでした。画面の上端から下に引いて再試行できます。');
+    setStatus('データを取得できませんでした。画面の上端から下に引いて再試行できます。');
   } finally {
-    if (pending === controller) pending = undefined;
+    pending = undefined;
   }
 }
 
@@ -394,8 +402,13 @@ document.querySelector('#preferences').addEventListener('submit', event => {
   save();
   showSettings(!hasPreferences());
   if (hasPreferences()) settingsButton.focus();
-  load();
+  if (feedReady) showFilteredNews();
+  else load();
 });
 
 showSettings(!hasPreferences());
-load();
+try {
+  const saved = JSON.parse(localStorage.getItem(snapshotKey));
+  if (Date.parse(saved?.updatedAt) && Array.isArray(saved.articles) && Array.isArray(saved.failed)) showSnapshot(saved);
+} catch { /* The published snapshot remains available if local storage is unavailable. */ }
+if (!feedReady) load();

@@ -38,6 +38,7 @@ jobs:
       - run: node build-pages.mjs ${{ github.event_name == 'push' && '--reuse-published' || '' }}
         env:
           PUBLISHED_NEWS_URL: https://wacgwacg.github.io/news-app/news.json
+          REFRESH_ENDPOINT: https://wacgwacg-news-refresh.yoshi-yada.chatgpt.site/api/refresh
       - uses: actions/upload-pages-artifact@v3
         with:
           path: dist

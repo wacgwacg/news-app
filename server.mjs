@@ -4,6 +4,7 @@ import { networkInterfaces } from 'node:os';
 
 import { getNews, getTrends, topics } from './feeds.mjs';
 import { getMarketQuotes } from './market-quotes.mjs';
+import { refreshSnapshot } from './live-refresh.mjs';
 
 const files = new Map([
   ['/', ['index.html', 'text/html']],
@@ -14,6 +15,17 @@ const files = new Map([
 const server = createServer(async (request, response) => {
   try {
     const url = new URL(request.url, 'http://localhost');
+    if (url.pathname === '/api/refresh') {
+      if (request.method !== 'POST') {
+        response.writeHead(405, { Allow: 'POST' }).end();
+        return;
+      }
+      const snapshot = await refreshSnapshot();
+      response.writeHead(200, {
+        'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store',
+      }).end(JSON.stringify(snapshot));
+      return;
+    }
     if (request.method !== 'GET') {
       response.writeHead(405, { Allow: 'GET' }).end();
       return;

@@ -11,9 +11,9 @@ function decode(value = '') {
     }).trim();
 }
 
-async function readFeed(topic) {
+async function readFeed(topic, fresh) {
   const saved = cache.get(topic);
-  if (saved && Date.now() - saved.time < 300_000) return saved.articles;
+  if (!fresh && saved && Date.now() - saved.time < 300_000) return saved.articles;
   const response = await fetch(`https://news.yahoo.co.jp/rss/categories/${topic}.xml`, {
     signal: AbortSignal.timeout(7000),
   });
@@ -32,8 +32,8 @@ async function readFeed(topic) {
   return articles;
 }
 
-export async function getNews(selected = topics) {
-  const feeds = await Promise.allSettled(selected.map(readFeed));
+export async function getNews(selected = topics, { fresh = false } = {}) {
+  const feeds = await Promise.allSettled(selected.map(topic => readFeed(topic, fresh)));
   return {
     articles: feeds.flatMap(feed => feed.status === 'fulfilled' ? feed.value : []),
     failed: selected.filter((_, index) => feeds[index].status === 'rejected'),
