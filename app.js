@@ -121,6 +121,63 @@ function relatedNews(title, exclude, hidden) {
   return details;
 }
 
+function groupNews(entries) {
+  const personnelChange = /辞任|辞表|更迭|後任|罷免|退任/;
+  const officePattern = /文部科学|文科|厚生労働|厚労|財務|外務|防衛|経済産業|経産|総務|農林水産|農水|国土交通|国交|法務|環境/;
+  const officeNames = { 文部科学: '文科', 厚生労働: '厚労', 経済産業: '経産', 農林水産: '農水', 国土交通: '国交' };
+  const titledPerson = new RegExp(`([\\p{Script=Han}]{1,4}?)(${officePattern.source})(?:大臣|相)`, 'gu');
+  const personOffices = new Map();
+  const titles = entries.map(article => normalize(article.title).replace(/\s*\([^()]*\)$/, ''));
+  for (const title of titles) {
+    if (!personnelChange.test(title)) continue;
+    for (const [, name, office] of title.matchAll(titledPerson)) {
+      const key = officeNames[office] || office;
+      const offices = personOffices.get(name) || new Set();
+      offices.add(key);
+      personOffices.set(name, offices);
+    }
+  }
+
+  const groups = [];
+  for (const [index, title] of titles.entries()) {
+    let event = '';
+    if (personnelChange.test(title)) {
+      const office = title.match(officePattern)?.[0];
+      const name = title.match(/([\p{Script=Han}]{1,4}?)(?:大臣|氏)/u)?.[1];
+      const knownOffices = personOffices.get(name);
+      event = office ? officeNames[office] || office : knownOffices?.size === 1 ? [...knownOffices][0] : '';
+    }
+    const chars = [...title.replace(/[\p{P}\s]/gu, '')];
+    const pairs = new Set(chars.slice(1).map((char, index) => chars[index] + char));
+    const match = groups.find(group => {
+      if (event && group.event === event) return true;
+      const overlap = [...pairs].filter(pair => group.pairs.has(pair)).length;
+      return overlap >= 7 && 2 * overlap / (pairs.size + group.pairs.size) >= 0.6;
+    });
+    if (match) match.alternatives.push(entries[index]);
+    else groups.push({ article: entries[index], event, pairs, alternatives: [] });
+  }
+  return groups;
+}
+
+function otherReports(alternatives) {
+  const details = document.createElement('details');
+  details.className = 'related-news';
+  const summary = document.createElement('summary');
+  summary.textContent = `同じ話題の記事 ${alternatives.length}件`;
+  const list = document.createElement('ul');
+  for (const alternative of alternatives) {
+    const item = document.createElement('li');
+    const link = document.createElement('a');
+    link.href = alternative.url;
+    link.textContent = alternative.title;
+    item.append(link);
+    list.append(item);
+  }
+  details.append(summary, list);
+  return details;
+}
+
 function render() {
   articleList.replaceChildren();
   const isTrends = activeTopic === 'x-trends';
@@ -147,20 +204,22 @@ function render() {
   const include = keywords(preferences.include);
   const exclude = keywords(preferences.exclude);
   const hidden = new Set(preferences.hidden);
-  let count = 0;
   const entries = isTrends ? trends.items.map(title => ({
     topic: 'x-trends', title, url: 'https://search.yahoo.co.jp/realtime/search?p=' + encodeURIComponent(title), summary: '',
   })) : articles;
-  for (const article of entries) {
-    if (activeTopic && article.topic !== activeTopic) continue;
-    if (hidden.has(article.url)) continue;
+  const visible = entries.filter(article => {
+    if (activeTopic && article.topic !== activeTopic) return false;
+    if (hidden.has(article.url)) return false;
     if (!isTrends) {
       const content = normalize(article.title + '\n' + article.summary);
-      if (exclude.some(word => content.includes(word))) continue;
-      if (include.length && !include.some(word => content.includes(word))) continue;
+      if (exclude.some(word => content.includes(word))) return false;
+      if (include.length && !include.some(word => content.includes(word))) return false;
     }
     hidden.add(article.url);
-    count++;
+    return true;
+  });
+  const groups = isTrends ? visible.map(article => ({ article, alternatives: [] })) : groupNews(visible);
+  for (const { article, alternatives } of groups) {
     const card = document.createElement('article');
     const meta = document.createElement('p');
     meta.className = 'meta';
@@ -184,15 +243,17 @@ function render() {
     });
     card.append(meta, heading, hide);
     if (isTrends) card.append(relatedNews(article.title, exclude, hidden));
+    if (alternatives.length) card.append(otherReports(alternatives));
     articleList.append(card);
   }
+  const count = groups.length;
   if (isTrends) {
     const message = count ? `${count}件の話題` : '表示する話題はありません。';
     const timestamp = formatTimestamp(trends.updatedAt);
     setStatus(message + ' · 出典 Yahoo!リアルタイム検索' + (timestamp ? ` · ${timestamp}時点` : ''));
     return;
   }
-  const message = count ? `${count}件の記事` : '条件に合う記事はありません。';
+  const message = count ? `${count}件の見出し` : '条件に合う記事はありません。';
   const timestamp = updatedAt ? ` · 最終取得 ${updatedAt}` : '';
   setStatus(message + timestamp + (!activeTopic && failed.length ? ` 一部のジャンルを取得できませんでした（${failed.map(id => labels[id]).join('、')}）。` : ''));
 }
