@@ -15,6 +15,7 @@ let preferences = { topics: [], include: '', exclude: '', hidden: [] };
 let articles = [];
 let pending;
 let failed = [];
+let updatedAt = '';
 let storageError = false;
 
 try {
@@ -95,7 +96,8 @@ function render() {
     articleList.append(card);
   }
   const message = count ? `${count}件の記事` : '条件に合う記事はありません。';
-  setStatus(message + (failed.length ? ` 一部のジャンルを取得できませんでした（${failed.map(id => labels[id]).join('、')}）。` : ''));
+  const timestamp = updatedAt ? ` · 最終取得 ${updatedAt}` : '';
+  setStatus(message + timestamp + (failed.length ? ` 一部のジャンルを取得できませんでした（${failed.map(id => labels[id]).join('、')}）。` : ''));
 }
 
 async function load() {
@@ -115,6 +117,7 @@ async function load() {
   setStatus('ニュースを取得しています…');
   const query = new URLSearchParams();
   preferences.topics.forEach(topic => query.append('topic', topic));
+  query.set('refresh', String(Date.now()));
   try {
     const response = await fetch('./news.json?' + query, { signal: controller.signal, cache: 'no-cache' });
     if (!response.ok) throw new Error('Feed unavailable');
@@ -126,6 +129,10 @@ async function load() {
       .sort((a, b) => (Date.parse(b.date) || 0) - (Date.parse(a.date) || 0));
     failed = result.failed.filter(matchesTopic);
     if (failed.length === (selected.size || Object.keys(labels).length)) throw new Error('Feed unavailable');
+    const downloaded = new Date(result.updatedAt);
+    updatedAt = Number.isNaN(downloaded.getTime()) ? '' : new Intl.DateTimeFormat('ja-JP', {
+      month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Tokyo',
+    }).format(downloaded);
     render();
   } catch {
     if (!controller.signal.aborted) setStatus('ニュースを取得できませんでした。接続を確認して「更新」を押してください。');

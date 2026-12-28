@@ -14,7 +14,7 @@ function decode(value = '') {
 async function readFeed(topic) {
   const saved = cache.get(topic);
   if (saved && Date.now() - saved.time < 300_000) return saved.articles;
-  const response = await fetch(`https://news.yahoo.co.jp/rss/topics/${topic}.xml`, {
+  const response = await fetch(`https://news.yahoo.co.jp/rss/categories/${topic}.xml`, {
     signal: AbortSignal.timeout(7000),
   });
   if (!response.ok) throw new Error(`RSS ${response.status}`);
