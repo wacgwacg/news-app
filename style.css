@@ -30,10 +30,14 @@ button { font: inherit; font-size: .9rem; color: var(--accent); cursor: pointer;
 button.primary { background: var(--accent); color: white; border-color: var(--accent); }
 button:disabled { opacity: .6; cursor: default; }
 #feed-tabs {
+  position: sticky;
+  top: 0;
+  z-index: 1;
   display: flex;
   gap: .3rem;
   overflow-x: auto;
   padding: .35rem .25rem;
+  background: #f6f5ef;
   border-bottom: 1px solid var(--line);
 }
 #feed-tabs button {
