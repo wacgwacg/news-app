@@ -106,7 +106,7 @@ function renderMarket(quotes) {
     value.textContent = quote.value || '—';
     const time = document.createElement('span');
     time.className = 'market-time';
-    time.textContent = quote.value ? [quote.updateDate, quote.delayMinutes > 0 && `${quote.delayMinutes}分遅延`].filter(Boolean).join(' · ') : '取得できません';
+    time.textContent = quote.value ? quote.updateDate || '' : '取得できません';
     link.append(name, value, time);
     item.append(link);
     return item;
