@@ -8,6 +8,7 @@ const settings = document.querySelector('#settings');
 const settingsButton = document.querySelector('#open-settings');
 const pullStatus = document.querySelector('#pull-status');
 const refreshEndpoint = document.querySelector('meta[name="refresh-endpoint"]').content;
+const feed = document.querySelector('#feed');
 const feedTabs = document.querySelector('#feed-tabs');
 const statusText = document.querySelector('#status');
 const articleList = document.querySelector('#articles');
@@ -56,13 +57,16 @@ for (const [topic, name] of [['', '主要'], ['x-trends', 'Xトレンド'], ...O
   button.setAttribute('aria-pressed', String(topic === activeTopic));
   button.addEventListener('click', () => {
     if (topic === activeTopic) return;
-    tabScrollPositions.set(activeTopic, Math.max(0, window.scrollY));
+    const scroll = Math.max(0, window.scrollY);
+    const feedTop = feed.getBoundingClientRect().top + window.scrollY;
+    tabScrollPositions.set(activeTopic, Math.max(0, scroll - feedTop));
     feedTabs.querySelector('[aria-pressed="true"]').setAttribute('aria-pressed', 'false');
     button.setAttribute('aria-pressed', 'true');
     activeTopic = topic;
     if (feedReady) render();
     else if (!pending) load();
-    window.scrollTo(0, tabScrollPositions.get(topic) ?? 0);
+    const savedPosition = tabScrollPositions.get(topic);
+    window.scrollTo(0, savedPosition ? feedTop + savedPosition : Math.min(scroll, feedTop));
   });
   feedTabs.append(button);
 }
