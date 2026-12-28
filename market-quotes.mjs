@@ -2,7 +2,7 @@ const quoteOrigin = 'https://finance.yahoo.co.jp';
 const instruments = [
   ['日経平均', '998407.O', '^N225'],
   ['TOPIX', '998405.T'],
-  ['USD/JPY', 'USDJPY=X', 'JPY=X'],
+  ['USD/JPY', 'USDJPY=X', 'USDJPY=X'],
   ['S&P 500', '^GSPC', '^GSPC'],
 ];
 
@@ -58,7 +58,8 @@ async function readBackupQuote(symbol, chartSymbol) {
   }
   const url = `https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(chartSymbol)}?range=1d&interval=5m`;
   const chart = JSON.parse(await fetchQuotePage(url)).chart?.result?.[0]?.meta;
-  if (chart?.symbol !== chartSymbol || !Number.isFinite(chart.regularMarketPrice) || !Number.isFinite(chart.regularMarketTime)) {
+  const matchesSymbol = chart?.symbol === chartSymbol || (chartSymbol === 'USDJPY=X' && chart?.symbol === 'JPY=X');
+  if (!matchesSymbol || !Number.isFinite(chart.regularMarketPrice) || !Number.isFinite(chart.regularMarketTime)) {
     throw new Error('Yahoo Finance chart value unavailable');
   }
   const digits = symbol === 'USDJPY=X' ? 4 : 2;
