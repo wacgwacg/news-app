@@ -5,7 +5,7 @@ const labels = {
 const storageKey = 'my-news-preferences-v1';
 const settings = document.querySelector('#settings');
 const settingsButton = document.querySelector('#open-settings');
-const refreshButton = document.querySelector('#refresh');
+const pullStatus = document.querySelector('#pull-status');
 const feedTabs = document.querySelector('#feed-tabs');
 const statusText = document.querySelector('#status');
 const articleList = document.querySelector('#articles');
@@ -22,6 +22,8 @@ let trends = null;
 let storageError = false;
 let activeTopic = '';
 let feedReady = false;
+let lastCheck = 0;
+const updateInterval = 10 * 60 * 1000;
 
 try {
   const saved = JSON.parse(localStorage.getItem(storageKey));
@@ -52,9 +54,8 @@ for (const [topic, name] of [['', '主要'], ['x-trends', 'Xトレンド'], ...O
     feedTabs.querySelector('[aria-pressed="true"]').setAttribute('aria-pressed', 'false');
     button.setAttribute('aria-pressed', 'true');
     activeTopic = topic;
-    refreshButton.hidden = !hasPreferences() && activeTopic !== 'x-trends';
     if (feedReady) render();
-    else if (!refreshButton.disabled) load();
+    else if (!pending) load();
   });
   feedTabs.append(button);
 }
@@ -63,6 +64,7 @@ feedTabs.hidden = false;
 const normalize = value => value.normalize('NFKC').toLowerCase();
 const keywords = value => normalize(value).split(/[、,\n]/).map(word => word.trim()).filter(Boolean);
 const hasPreferences = () => preferences.topics.length || keywords(preferences.include).length;
+const canLoad = () => hasPreferences() || activeTopic === 'x-trends';
 
 function showSettings(show) {
   settings.hidden = !show;
@@ -182,7 +184,7 @@ function render() {
   articleList.replaceChildren();
   const isTrends = activeTopic === 'x-trends';
   if (isTrends && !trends) {
-    setStatus('Xトレンドを取得できませんでした。「更新」を押して再度お試しください。');
+    setStatus('Xトレンドを取得できませんでした。画面の上端から下に引いて再試行できます。');
     return;
   }
   if (!isTrends && !hasPreferences()) {
@@ -198,7 +200,7 @@ function render() {
     return;
   }
   if (!isTrends && failed.length === (preferences.topics.length || Object.keys(labels).length)) {
-    setStatus('ニュースを取得できませんでした。接続を確認して「更新」を押してください。');
+    setStatus('ニュースを取得できませんでした。画面の上端から下に引いて再試行できます。');
     return;
   }
   const include = keywords(preferences.include);
@@ -242,7 +244,7 @@ function render() {
       preferences.hidden.push(article.url);
       save();
       render();
-      (articleList.querySelector('button') || refreshButton).focus();
+      (articleList.querySelector('button') || feedTabs.querySelector('[aria-pressed="true"]')).focus();
     });
     card.append(heading, hide);
     if (isTrends) card.append(relatedNews(article.title, exclude, hidden));
@@ -261,22 +263,23 @@ function render() {
   setStatus(message + timestamp + (!activeTopic && failed.length ? ` 一部のジャンルを取得できませんでした（${failed.map(id => labels[id]).join('、')}）。` : ''));
 }
 
-async function load() {
+async function load(mode = 'initial') {
+  if (mode !== 'initial' && pending) return;
   pending?.abort();
-  feedReady = false;
-  articleList.replaceChildren();
-  articles = [];
-  refreshButton.hidden = !hasPreferences() && activeTopic !== 'x-trends';
-  refreshButton.disabled = false;
-  if (refreshButton.hidden) {
+  pending = undefined;
+  if (mode === 'initial') {
+    feedReady = false;
+    articleList.replaceChildren();
+  }
+  if (!canLoad()) {
     showSettings(true);
     setStatus('読みたいジャンルかキーワードを設定すると、記事が表示されます。');
     return;
   }
   const controller = new AbortController();
   pending = controller;
-  refreshButton.disabled = true;
-  setStatus('ニュースを取得しています…');
+  lastCheck = Date.now();
+  if (mode !== 'automatic' || !feedReady) setStatus('ニュースを取得しています…');
   const query = new URLSearchParams();
   preferences.topics.forEach(topic => query.append('topic', topic));
   query.set('refresh', String(Date.now()));
@@ -295,14 +298,58 @@ async function load() {
     feedReady = true;
     render();
   } catch {
-    if (!controller.signal.aborted) setStatus('データを取得できませんでした。接続を確認して「更新」を押してください。');
+    if (!controller.signal.aborted) setStatus('データを取得できませんでした。画面の上端から下に引いて再試行できます。');
   } finally {
-    if (!controller.signal.aborted) refreshButton.disabled = false;
+    if (pending === controller) pending = undefined;
   }
 }
 
 settingsButton.addEventListener('click', () => showSettings(settings.hidden));
-refreshButton.addEventListener('click', load);
+
+let pull = null;
+function endPull() {
+  const ready = pull?.ready;
+  pull = null;
+  pullStatus.hidden = true;
+  return ready;
+}
+
+window.addEventListener('touchstart', event => {
+  endPull();
+  if (window.scrollY > 0 || event.touches.length !== 1 || !canLoad() || pending) return;
+  if (event.target.closest('input, textarea, select')) return;
+  const touch = event.touches[0];
+  pull = { x: touch.clientX, y: touch.clientY, ready: false };
+}, { passive: true });
+
+window.addEventListener('touchmove', event => {
+  if (!pull) return;
+  const touch = event.touches[0];
+  const dy = touch.clientY - pull.y;
+  const dx = Math.abs(touch.clientX - pull.x);
+  if (event.touches.length !== 1 || window.scrollY > 0 || dy < -10 || (dx > 12 && dx > dy)) {
+    endPull();
+    return;
+  }
+  if (dy > 12 && event.cancelable) event.preventDefault();
+  pull.ready = dy >= 65;
+  pullStatus.hidden = !pull.ready;
+}, { passive: false });
+
+window.addEventListener('touchend', () => {
+  if (endPull()) load('manual');
+}, { passive: true });
+window.addEventListener('touchcancel', endPull, { passive: true });
+
+function autoUpdate() {
+  if (!document.hidden && canLoad()) load('automatic');
+}
+
+window.setInterval(autoUpdate, updateInterval);
+document.addEventListener('visibilitychange', () => {
+  if (Date.now() - lastCheck >= updateInterval) autoUpdate();
+});
+
 document.querySelector('#preferences').addEventListener('submit', event => {
   event.preventDefault();
   preferences.topics = Array.from(topics.querySelectorAll(':checked'), input => input.value);
