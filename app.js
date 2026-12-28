@@ -6,6 +6,7 @@ const storageKey = 'my-news-preferences-v1';
 const settings = document.querySelector('#settings');
 const settingsButton = document.querySelector('#open-settings');
 const pullStatus = document.querySelector('#pull-status');
+const requestUpdate = document.querySelector('#request-update');
 const feedTabs = document.querySelector('#feed-tabs');
 const statusText = document.querySelector('#status');
 const articleList = document.querySelector('#articles');
@@ -21,13 +22,10 @@ let pending;
 let failed = [];
 let updatedAt = '';
 let publishedAt = 0;
-let statusMessage = '';
 let trends = null;
 let storageError = false;
 let activeTopic = '';
 let feedReady = false;
-let lastCheck = 0;
-const updateInterval = 10 * 60 * 1000;
 
 try {
   const saved = JSON.parse(localStorage.getItem(storageKey));
@@ -84,11 +82,8 @@ function save() {
 }
 
 function setStatus(message) {
-  statusMessage = message;
-  const stale = publishedAt && Date.now() - publishedAt >= 2 * updateInterval;
-  const freshness = stale ? ` 自動配信が遅れています（最終取得 ${updatedAt}）。` : '';
   const storage = storageError ? ' このブラウザでは設定を保存できません。' : '';
-  statusText.textContent = message + freshness + storage;
+  statusText.textContent = message + storage;
 }
 
 function formatTimestamp(value) {
@@ -315,13 +310,13 @@ async function load(mode = 'initial') {
   if (mode !== 'initial' && pending) return;
   pending?.abort();
   pending = undefined;
+  requestUpdate.hidden = mode !== 'manual';
   if (mode === 'initial') {
     feedReady = false;
     articleList.replaceChildren();
   }
   const controller = new AbortController();
   pending = controller;
-  lastCheck = Date.now();
   if (mode === 'initial' || !feedReady) setStatus('データを取得しています…');
   const query = new URLSearchParams();
   preferences.topics.forEach(topic => query.append('topic', topic));
@@ -333,7 +328,7 @@ async function load(mode = 'initial') {
     if (controller.signal.aborted) return;
     const timestamp = Date.parse(result.updatedAt);
     if (mode !== 'initial' && feedReady && timestamp && timestamp <= publishedAt) {
-      setStatus(mode === 'manual' ? '新しいデータはまだ配信されていません。' : statusMessage);
+      setStatus(`公開済みのデータを表示しています（最終取得 ${updatedAt}）。`);
       return;
     }
     renderMarket(result.market);
@@ -390,15 +385,6 @@ window.addEventListener('touchend', () => {
   if (endPull()) load('manual');
 }, { passive: true });
 window.addEventListener('touchcancel', endPull, { passive: true });
-
-function autoUpdate() {
-  if (!document.hidden) load('automatic');
-}
-
-window.setInterval(autoUpdate, updateInterval);
-document.addEventListener('visibilitychange', () => {
-  if (Date.now() - lastCheck >= updateInterval) autoUpdate();
-});
 
 document.querySelector('#preferences').addEventListener('submit', event => {
   event.preventDefault();

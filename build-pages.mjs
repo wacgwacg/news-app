@@ -3,25 +3,39 @@ import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { getNews, getTrends } from './feeds.mjs';
 import { getMarketQuotes } from './market-quotes.mjs';
 
-const [news, trends, market] = await Promise.all([getNews(), getTrends(), getMarketQuotes()]);
-if (!news.articles.length) throw new Error('No news available. Keep the previous deployment.');
-if (news.failed.length) console.warn('Could not fetch:', news.failed.join(', '));
-if (!trends) console.warn('Could not fetch X trends');
-if (market.some(quote => !quote.value) && process.env.PUBLISHED_NEWS_URL) {
-  try {
-    const response = await fetch(process.env.PUBLISHED_NEWS_URL, { signal: AbortSignal.timeout(6000) });
-    if (!response.ok) throw new Error(`HTTP ${response.status}`);
-    const previous = await response.json();
-    for (const [index, quote] of market.entries()) {
-      if (quote.value) continue;
-      const saved = previous.market?.find(item => item.url === quote.url && item.value);
-      if (saved) market[index] = { ...saved, stale: true };
-    }
-  } catch (error) {
-    console.warn(`Could not load previously published quotes: ${error.message}`);
+async function readPublishedSnapshot() {
+  const response = await fetch(process.env.PUBLISHED_NEWS_URL, {
+    cache: 'no-store', signal: AbortSignal.timeout(6000),
+  });
+  if (!response.ok) throw new Error(`Published snapshot HTTP ${response.status}`);
+  const snapshot = await response.json();
+  if (!Array.isArray(snapshot.articles) || !Date.parse(snapshot.updatedAt)) {
+    throw new Error('Invalid published snapshot');
   }
+  return snapshot;
 }
-const snapshot = { ...news, trends, market, updatedAt: new Date().toISOString() };
+
+async function collectSnapshot() {
+  const [news, trends, market] = await Promise.all([getNews(), getTrends(), getMarketQuotes()]);
+  if (!news.articles.length) throw new Error('No news available. Keep the previous deployment.');
+  if (news.failed.length) console.warn('Could not fetch:', news.failed.join(', '));
+  if (!trends) console.warn('Could not fetch X trends');
+  if (market.some(quote => !quote.value) && process.env.PUBLISHED_NEWS_URL) {
+    try {
+      const previous = await readPublishedSnapshot();
+      for (const [index, quote] of market.entries()) {
+        if (quote.value) continue;
+        const saved = previous.market?.find(item => item.url === quote.url && item.value);
+        if (saved) market[index] = { ...saved, stale: true };
+      }
+    } catch (error) {
+      console.warn(`Could not load previously published quotes: ${error.message}`);
+    }
+  }
+  return { ...news, trends, market, updatedAt: new Date().toISOString() };
+}
+
+const snapshot = process.argv.includes('--reuse-published') ? await readPublishedSnapshot() : await collectSnapshot();
 
 const output = new URL('./dist/', import.meta.url);
 await mkdir(output, { recursive: true });

@@ -88,6 +88,7 @@ button:disabled { opacity: .6; cursor: default; }
   font-weight: 650;
 }
 .hint, #status, .meta { color: var(--muted); font-size: .9rem; line-height: 1.55; }
+#request-update { display: inline-block; padding: .4rem 0; color: var(--accent); }
 article { border-bottom: 1px solid var(--line); padding: .85rem 0; }
 article p { margin: .25rem 0; }
 article h3 { font-size: 1.13rem; line-height: 1.55; margin: .25rem 0 .45rem; }
