@@ -11,7 +11,8 @@
 [hidden] { display: none !important; }
 body { margin: 0; }
 main { max-width: 45rem; margin: auto; padding: 1.5rem clamp(1rem, 5vw, 2.5rem) 4rem; }
-.masthead, .feed-header { display: flex; align-items: center; justify-content: space-between; gap: .75rem; }
+.masthead { display: flex; align-items: center; justify-content: space-between; gap: .75rem; }
+.feed-header { display: flex; justify-content: flex-end; }
 .masthead { border-bottom: 2px solid var(--accent); padding-bottom: .85rem; }
 h1 { font-size: clamp(1.55rem, 6vw, 2.25rem); margin: 0; }
 h2 { font-size: 1.2rem; margin: .2rem 0 .85rem; }
