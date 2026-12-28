@@ -27,6 +27,7 @@ let trends = null;
 let storageError = false;
 let activeTopic = '';
 let feedReady = false;
+const tabScrollPositions = new Map();
 
 try {
   const saved = JSON.parse(localStorage.getItem(storageKey));
@@ -54,11 +55,14 @@ for (const [topic, name] of [['', '主要'], ['x-trends', 'Xトレンド'], ...O
   button.setAttribute('aria-controls', 'articles');
   button.setAttribute('aria-pressed', String(topic === activeTopic));
   button.addEventListener('click', () => {
+    if (topic === activeTopic) return;
+    tabScrollPositions.set(activeTopic, Math.max(0, window.scrollY));
     feedTabs.querySelector('[aria-pressed="true"]').setAttribute('aria-pressed', 'false');
     button.setAttribute('aria-pressed', 'true');
     activeTopic = topic;
     if (feedReady) render();
     else if (!pending) load();
+    window.scrollTo(0, tabScrollPositions.get(topic) ?? 0);
   });
   feedTabs.append(button);
 }
