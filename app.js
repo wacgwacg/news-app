@@ -221,11 +221,14 @@ function render() {
   const groups = isTrends ? visible.map(article => ({ article, alternatives: [] })) : groupNews(visible);
   for (const { article, alternatives } of groups) {
     const card = document.createElement('article');
-    const meta = document.createElement('p');
-    meta.className = 'meta';
-    const date = new Date(article.date);
-    const published = Number.isNaN(date.getTime()) ? '' : date.toLocaleDateString('ja-JP', { timeZone: 'Asia/Tokyo' });
-    meta.textContent = isTrends ? '日本のXトレンド' : [labels[article.topic], 'Yahoo!ニュース', published].filter(Boolean).join(' · ');
+    if (!isTrends) {
+      const meta = document.createElement('p');
+      meta.className = 'meta';
+      const date = new Date(article.date);
+      const published = Number.isNaN(date.getTime()) ? '' : date.toLocaleDateString('ja-JP', { timeZone: 'Asia/Tokyo' });
+      meta.textContent = [labels[article.topic], 'Yahoo!ニュース', published].filter(Boolean).join(' · ');
+      card.append(meta);
+    }
     const heading = document.createElement('h3');
     const link = document.createElement('a');
     link.href = article.url;
@@ -241,7 +244,7 @@ function render() {
       render();
       (articleList.querySelector('button') || refreshButton).focus();
     });
-    card.append(meta, heading, hide);
+    card.append(heading, hide);
     if (isTrends) card.append(relatedNews(article.title, exclude, hidden));
     if (alternatives.length) card.append(otherReports(alternatives));
     articleList.append(card);
