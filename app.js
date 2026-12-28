@@ -14,6 +14,7 @@ const excludeInput = document.querySelector('#exclude');
 const topics = document.querySelector('#topics');
 let preferences = { topics: [], include: '', exclude: '', hidden: [] };
 let articles = [];
+let searchableArticles = [];
 let pending;
 let failed = [];
 let updatedAt = '';
@@ -88,6 +89,38 @@ function formatTimestamp(value) {
   }).format(date) : '';
 }
 
+function relatedNews(title, exclude, hidden) {
+  const details = document.createElement('details');
+  details.className = 'related-news';
+  const summary = document.createElement('summary');
+  summary.textContent = '関連記事を探す';
+  details.append(summary);
+  details.addEventListener('toggle', () => {
+    if (!details.open) return;
+    const term = normalize(title).replace(/^#/, '').trim();
+    const matches = searchableArticles.filter(article => {
+      const text = normalize(article.title + '\n' + article.summary);
+      return term && text.includes(term) && !hidden.has(article.url) && !exclude.some(word => text.includes(word));
+    }).slice(0, 6);
+    const results = document.createElement(matches.length ? 'ul' : 'p');
+    if (!matches.length) results.textContent = '取得済みのニュースに一致する記事がありません。';
+    for (const article of matches) {
+      const item = document.createElement('li');
+      const link = document.createElement('a');
+      link.href = article.url;
+      link.textContent = article.title;
+      item.append(link);
+      results.append(item);
+    }
+    const search = document.createElement('a');
+    const query = new URLSearchParams({ q: title.replace(/^#/, ''), hl: 'ja', gl: 'JP', ceid: 'JP:ja' });
+    search.href = 'https://news.google.com/search?' + query;
+    search.textContent = 'Google ニュースでさらに探す';
+    details.append(results, search);
+  }, { once: true });
+  return details;
+}
+
 function render() {
   articleList.replaceChildren();
   const isTrends = activeTopic === 'x-trends';
@@ -147,6 +180,7 @@ function render() {
       (articleList.querySelector('button') || refreshButton).focus();
     });
     card.append(meta, heading, hide);
+    if (isTrends) card.append(relatedNews(article.title, exclude, hidden));
     articleList.append(card);
   }
   if (isTrends) {
@@ -186,8 +220,8 @@ async function load() {
     if (controller.signal.aborted) return;
     const selected = new Set(preferences.topics);
     const matchesTopic = topic => !selected.size || selected.has(topic);
-    articles = result.articles.filter(article => matchesTopic(article.topic))
-      .sort((a, b) => (Date.parse(b.date) || 0) - (Date.parse(a.date) || 0));
+    searchableArticles = result.articles.sort((a, b) => (Date.parse(b.date) || 0) - (Date.parse(a.date) || 0));
+    articles = searchableArticles.filter(article => matchesTopic(article.topic));
     failed = result.failed.filter(matchesTopic);
     updatedAt = formatTimestamp(result.updatedAt);
     trends = result.trends;

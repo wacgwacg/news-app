@@ -52,4 +52,9 @@ article { border-bottom: 1px solid var(--line); padding: .85rem 0; }
 article p { margin: .25rem 0; }
 article h3 { font-size: 1.13rem; line-height: 1.55; margin: .25rem 0 .45rem; }
 article a { color: inherit; text-decoration-thickness: 1px; text-underline-offset: .2em; }
+.related-news { margin-top: .45rem; }
+.related-news summary { min-height: 44px; padding: .65rem 0; color: var(--accent); cursor: pointer; }
+.related-news ul { margin: .15rem 0 .65rem; padding-inline-start: 1.35rem; }
+.related-news li { margin-bottom: .4rem; }
+.related-news > a { display: inline-block; padding: .55rem 0; color: var(--accent); }
 :focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
