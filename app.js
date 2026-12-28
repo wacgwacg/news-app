@@ -153,9 +153,12 @@ function render() {
   })) : articles;
   for (const article of entries) {
     if (activeTopic && article.topic !== activeTopic) continue;
-    const content = normalize(article.title + '\n' + article.summary);
-    if (hidden.has(article.url) || exclude.some(word => content.includes(word))) continue;
-    if (include.length && !include.some(word => content.includes(word))) continue;
+    if (hidden.has(article.url)) continue;
+    if (!isTrends) {
+      const content = normalize(article.title + '\n' + article.summary);
+      if (exclude.some(word => content.includes(word))) continue;
+      if (include.length && !include.some(word => content.includes(word))) continue;
+    }
     hidden.add(article.url);
     count++;
     const card = document.createElement('article');
@@ -184,7 +187,7 @@ function render() {
     articleList.append(card);
   }
   if (isTrends) {
-    const message = count ? `${count}件の話題` : '条件に合う話題はありません。';
+    const message = count ? `${count}件の話題` : '表示する話題はありません。';
     const timestamp = formatTimestamp(trends.updatedAt);
     setStatus(message + ' · 出典 Yahoo!リアルタイム検索' + (timestamp ? ` · ${timestamp}時点` : ''));
     return;
