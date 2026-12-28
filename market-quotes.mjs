@@ -6,6 +6,11 @@ const instruments = [
   ['S&P 500', '^GSPC', '^GSPC'],
 ];
 
+function optionalNumber(value) {
+  if (typeof value !== 'string' || !/^[+-]?\d[\d,]*(?:\.\d+)?$/.test(value)) return undefined;
+  return Number(value.replaceAll(',', ''));
+}
+
 async function fetchQuotePage(url) {
   const response = await fetch(url, { signal: AbortSignal.timeout(6000) });
   if (!response.ok) throw new Error(`Quote page HTTP ${response.status}`);
@@ -19,9 +24,9 @@ async function readQuote(symbol, url) {
   const payload = Array.from(chunks, match => JSON.parse(match[1])).join('');
   for (const match of payload.matchAll(/"priceBoard":\{"code":"([^"]+)"[^{}]*"price":(\{[^{}]*\})/g)) {
     if (match[1] !== symbol) continue;
-    const { value, updateDate, delayMinutes } = JSON.parse(match[2]);
+    const { value, updateDate, delayMinutes, changePrice, changePriceRate } = JSON.parse(match[2]);
     if (typeof value === 'string' && /^\d[\d,]*(?:\.\d+)?$/.test(value)) {
-      return { value, updateDate, delayMinutes };
+      return { value, updateDate, delayMinutes, change: optionalNumber(changePrice), changePercent: optionalNumber(changePriceRate) };
     }
   }
   throw new Error('Quote value unavailable');
@@ -30,23 +35,27 @@ async function readQuote(symbol, url) {
 async function readBackupQuote(symbol, chartSymbol) {
   if (!chartSymbol) {
     const html = await fetchQuotePage(`${quoteOrigin}/stocks`);
-    const quote = [...html.matchAll(/\{"indexCode":"([^"]+)","name":"[^"]+"[^{}]*?"price":"([\d,.]+)"/g)]
+    const quote = [...html.matchAll(/\{"indexCode":"([^"]+)","name":"[^"]+"[^{}]*?"price":"([\d,.]+)","priceChange":"([^"]*)","priceChangeRate":"([^"]*)"/g)]
       .find(match => match[1] === symbol);
     if (!quote) throw new Error('Index summary value unavailable');
-    return { value: quote[2] };
+    return { value: quote[2], change: optionalNumber(quote[3]), changePercent: optionalNumber(quote[4]) };
   }
-  const url = `https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(chartSymbol)}`;
+  const url = `https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(chartSymbol)}?range=1d&interval=5m`;
   const chart = JSON.parse(await fetchQuotePage(url)).chart?.result?.[0]?.meta;
   if (chart?.symbol !== chartSymbol || !Number.isFinite(chart.regularMarketPrice) || !Number.isFinite(chart.regularMarketTime)) {
     throw new Error('Yahoo Finance chart value unavailable');
   }
   const digits = symbol === 'USDJPY=X' ? 4 : 2;
+  const previous = chart.previousClose ?? chart.chartPreviousClose;
+  const change = Number.isFinite(previous) && previous > 0 ? chart.regularMarketPrice - previous : undefined;
   return {
     value: new Intl.NumberFormat('en-US', { minimumFractionDigits: digits, maximumFractionDigits: digits })
       .format(chart.regularMarketPrice),
     updateDate: new Intl.DateTimeFormat('ja-JP', {
       month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Tokyo',
     }).format(chart.regularMarketTime * 1000),
+    change,
+    changePercent: change === undefined ? undefined : change / previous * 100,
   };
 }
 
@@ -54,12 +63,14 @@ export async function getMarketQuotes() {
   return Promise.all(instruments.map(async ([name, symbol, chartSymbol]) => {
     const url = `${quoteOrigin}/quote/${encodeURIComponent(symbol)}`;
     try {
-      return { name, url, ...await readQuote(symbol, url) };
+      const quote = symbol === 'USDJPY=X' ? await readBackupQuote(symbol, chartSymbol) : await readQuote(symbol, url);
+      return { name, url, ...quote };
     } catch (error) {
       console.warn(`Primary quote ${symbol}: ${error.message}`);
     }
     try {
-      return { name, url, ...await readBackupQuote(symbol, chartSymbol) };
+      const quote = symbol === 'USDJPY=X' ? await readQuote(symbol, url) : await readBackupQuote(symbol, chartSymbol);
+      return { name, url, ...quote };
     } catch (error) {
       console.warn(`Backup quote ${symbol}: ${error.message}`);
       return { name, url, value: null };

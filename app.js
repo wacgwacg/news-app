@@ -104,10 +104,28 @@ function renderMarket(quotes) {
     const value = document.createElement('strong');
     value.className = 'market-value';
     value.textContent = quote.value || '—';
+    const change = document.createElement('span');
+    change.className = 'market-change';
+    if (Number.isFinite(quote.change)) {
+      const format = (number, digits) => new Intl.NumberFormat('ja-JP', {
+        signDisplay: 'exceptZero', minimumFractionDigits: digits, maximumFractionDigits: digits,
+      }).format(number);
+      const amount = document.createElement('span');
+      amount.textContent = format(quote.change, quote.name === 'USD/JPY' ? 4 : 2);
+      change.append(amount);
+      if (Number.isFinite(quote.changePercent)) {
+        const percent = document.createElement('span');
+        percent.textContent = format(quote.changePercent, 2) + '%';
+        change.append(percent);
+      }
+      if (quote.change > 0) change.classList.add('market-up');
+      if (quote.change < 0) change.classList.add('market-down');
+      change.setAttribute('aria-label', '前日比 ' + [...change.children].map(part => part.textContent).join('、'));
+    }
     const time = document.createElement('span');
     time.className = 'market-time';
     time.textContent = quote.value ? [quote.updateDate, quote.stale && '前回の値'].filter(Boolean).join(' · ') : '取得できません';
-    link.append(name, value, time);
+    link.append(name, value, change, time);
     item.append(link);
     return item;
   });

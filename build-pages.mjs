@@ -15,7 +15,7 @@ if (market.some(quote => !quote.value) && process.env.PUBLISHED_NEWS_URL) {
     for (const [index, quote] of market.entries()) {
       if (quote.value) continue;
       const saved = previous.market?.find(item => item.url === quote.url && item.value);
-      if (saved) market[index] = { ...quote, value: saved.value, updateDate: saved.updateDate, stale: true };
+      if (saved) market[index] = { ...saved, stale: true };
     }
   } catch (error) {
     console.warn(`Could not load previously published quotes: ${error.message}`);
