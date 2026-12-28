@@ -18,7 +18,7 @@ async function fetchQuotePage(url) {
 }
 
 async function readQuote(symbol, url) {
-  const html = await fetchQuotePage(url);
+  const html = await fetchQuotePage(symbol === 'USDJPY=X' ? `${url}/history` : url);
   // Decode the page's serialized data as JSON without executing its scripts.
   const chunks = html.matchAll(/self\.__next_f\.push\(\[1,("(?:[^"\\]|\\.)*")\]\)/g);
   const payload = Array.from(chunks, match => JSON.parse(match[1])).join('');
@@ -26,6 +26,22 @@ async function readQuote(symbol, url) {
     if (match[1] !== symbol) continue;
     const { value, updateDate, delayMinutes, changePrice, changePriceRate } = JSON.parse(match[2]);
     if (typeof value === 'string' && /^\d[\d,]*(?:\.\d+)?$/.test(value)) {
+      if (symbol === 'USDJPY=X' && changePrice === undefined) {
+        const session = new Intl.DateTimeFormat('ja-JP', {
+          year: 'numeric', month: '2-digit', day: '2-digit', timeZone: 'Asia/Tokyo',
+        }).format(new Date());
+        const table = payload.match(/"historyTable":\{"items":(\[[^\]]*\])/);
+        const rows = table ? JSON.parse(table[1]) : [];
+        const dated = updateDate?.match(/^(\d{1,2})\/(\d{1,2})$/);
+        const monthDay = dated ? `${dated[1].padStart(2, '0')}/${dated[2].padStart(2, '0')}` : session.slice(5);
+        const year = Number(session.slice(0, 4)) - Number(monthDay > session.slice(5));
+        const quoteDate = `${year}/${monthDay}`;
+        const previous = optionalNumber(rows.find(row => row.date < quoteDate)?.closePrice);
+        if (previous > 0) {
+          const change = optionalNumber(value) - previous;
+          return { value, updateDate, change, changePercent: change / previous * 100 };
+        }
+      }
       return { value, updateDate, delayMinutes, change: optionalNumber(changePrice), changePercent: optionalNumber(changePriceRate) };
     }
   }
