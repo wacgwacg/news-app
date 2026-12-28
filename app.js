@@ -1,11 +1,12 @@
 const labels = {
-  domestic: '国内', world: '国際', business: '経済', entertainment: 'エンタメ',
-  sports: 'スポーツ', it: 'IT', science: '科学', local: '地域',
+  domestic: '国内', world: '国際', business: '経済', sports: 'スポーツ',
+  entertainment: 'エンタメ', it: 'IT', science: '科学', local: '地域',
 };
 const storageKey = 'my-news-preferences-v1';
 const settings = document.querySelector('#settings');
 const settingsButton = document.querySelector('#open-settings');
 const refreshButton = document.querySelector('#refresh');
+const feedTabs = document.querySelector('#feed-tabs');
 const statusText = document.querySelector('#status');
 const articleList = document.querySelector('#articles');
 const includeInput = document.querySelector('#include');
@@ -17,6 +18,8 @@ let pending;
 let failed = [];
 let updatedAt = '';
 let storageError = false;
+let activeTopic = '';
+let feedReady = false;
 
 try {
   const saved = JSON.parse(localStorage.getItem(storageKey));
@@ -36,6 +39,21 @@ for (const [id, name] of Object.entries(labels)) {
 }
 includeInput.value = preferences.include;
 excludeInput.value = preferences.exclude;
+
+for (const [topic, name] of [['', '主要'], ...Object.entries(labels)]) {
+  const button = document.createElement('button');
+  button.type = 'button';
+  button.textContent = name;
+  button.setAttribute('aria-controls', 'articles');
+  button.setAttribute('aria-pressed', String(topic === activeTopic));
+  button.addEventListener('click', () => {
+    feedTabs.querySelector('[aria-pressed="true"]').setAttribute('aria-pressed', 'false');
+    button.setAttribute('aria-pressed', 'true');
+    activeTopic = topic;
+    if (feedReady) render();
+  });
+  feedTabs.append(button);
+}
 
 const normalize = value => value.normalize('NFKC').toLowerCase();
 const keywords = value => normalize(value).split(/[、,\n]/).map(word => word.trim()).filter(Boolean);
@@ -61,11 +79,20 @@ function setStatus(message) {
 
 function render() {
   articleList.replaceChildren();
+  if (activeTopic && preferences.topics.length && !preferences.topics.includes(activeTopic)) {
+    setStatus(`「${labels[activeTopic]}」を読むには「好みを設定」でこのジャンルを選んでください。`);
+    return;
+  }
+  if (activeTopic && failed.includes(activeTopic)) {
+    setStatus(`「${labels[activeTopic]}」の記事を取得できませんでした。`);
+    return;
+  }
   const include = keywords(preferences.include);
   const exclude = keywords(preferences.exclude);
   const hidden = new Set(preferences.hidden);
   let count = 0;
   for (const article of articles) {
+    if (activeTopic && article.topic !== activeTopic) continue;
     const content = normalize(article.title + '\n' + article.summary);
     if (hidden.has(article.url) || exclude.some(word => content.includes(word))) continue;
     if (include.length && !include.some(word => content.includes(word))) continue;
@@ -97,14 +124,15 @@ function render() {
   }
   const message = count ? `${count}件の記事` : '条件に合う記事はありません。';
   const timestamp = updatedAt ? ` · 最終取得 ${updatedAt}` : '';
-  setStatus(message + timestamp + (failed.length ? ` 一部のジャンルを取得できませんでした（${failed.map(id => labels[id]).join('、')}）。` : ''));
+  setStatus(message + timestamp + (!activeTopic && failed.length ? ` 一部のジャンルを取得できませんでした（${failed.map(id => labels[id]).join('、')}）。` : ''));
 }
 
 async function load() {
   pending?.abort();
+  feedReady = false;
   articleList.replaceChildren();
   articles = [];
-  refreshButton.hidden = !hasPreferences();
+  feedTabs.hidden = refreshButton.hidden = !hasPreferences();
   refreshButton.disabled = false;
   if (!hasPreferences()) {
     showSettings(true);
@@ -133,6 +161,7 @@ async function load() {
     updatedAt = Number.isNaN(downloaded.getTime()) ? '' : new Intl.DateTimeFormat('ja-JP', {
       month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Tokyo',
     }).format(downloaded);
+    feedReady = true;
     render();
   } catch {
     if (!controller.signal.aborted) setStatus('ニュースを取得できませんでした。接続を確認して「更新」を押してください。');

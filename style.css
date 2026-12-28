@@ -28,6 +28,25 @@ form > input { width: 100%; min-height: 44px; font-size: 16px; }
 button { font: inherit; font-size: .9rem; color: var(--accent); cursor: pointer; }
 button.primary { background: var(--accent); color: white; border-color: var(--accent); }
 button:disabled { opacity: .6; cursor: default; }
+#feed-tabs {
+  display: flex;
+  gap: .3rem;
+  overflow-x: auto;
+  padding: .35rem .25rem;
+  border-bottom: 1px solid var(--line);
+}
+#feed-tabs button {
+  flex: 0 0 auto;
+  min-width: 3rem;
+  white-space: nowrap;
+  background: transparent;
+  border-color: transparent;
+}
+#feed-tabs button[aria-pressed="true"] {
+  background: var(--accent);
+  color: white;
+  font-weight: 650;
+}
 .hint, #status, .meta { color: var(--muted); font-size: .9rem; line-height: 1.55; }
 article { border-bottom: 1px solid var(--line); padding: .85rem 0; }
 article p { margin: .25rem 0; }
