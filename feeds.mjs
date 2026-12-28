@@ -39,3 +39,22 @@ export async function getNews(selected = topics) {
     failed: selected.filter((_, index) => feeds[index].status === 'rejected'),
   };
 }
+
+export async function getTrends() {
+  try {
+    const response = await fetch('https://search.yahoo.co.jp/realtime', {
+      signal: AbortSignal.timeout(6000),
+    });
+    if (!response.ok) throw new Error('Trend source unavailable');
+    const html = await response.text();
+    const pageData = html.match(/<script id="__NEXT_DATA__" type="application\/json">([\s\S]*?)<\/script>/);
+    if (!pageData) throw new Error('Trend list unavailable');
+    const { buzzTimestamp, items: ranking } = JSON.parse(pageData[1]).props.pageProps.pageData.buzzTrend;
+    const updatedAt = new Date(buzzTimestamp * 1000).toISOString();
+    const items = [...new Set(ranking.map(item => item.query).filter(title => typeof title === 'string' && title.trim()))];
+    if (!items.length) throw new Error('Trend list empty');
+    return { updatedAt, items };
+  } catch {
+    return null;
+  }
+}

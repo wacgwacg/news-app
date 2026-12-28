@@ -2,7 +2,7 @@ import { createServer } from 'node:http';
 import { readFile } from 'node:fs/promises';
 import { networkInterfaces } from 'node:os';
 
-import { getNews, topics } from './feeds.mjs';
+import { getNews, getTrends, topics } from './feeds.mjs';
 
 const files = new Map([
   ['/', ['index.html', 'text/html']],
@@ -20,10 +20,13 @@ const server = createServer(async (request, response) => {
     if (url.pathname === '/api/news' || url.pathname === '/news.json') {
       const requested = new Set(url.searchParams.getAll('topic'));
       const selected = topics.filter(topic => !requested.size || requested.has(topic));
-      const { articles, failed } = await getNews(selected);
-      response.writeHead(failed.length && failed.length === selected.length ? 502 : 200, {
+      const [{ articles, failed }, trends] = await Promise.all([
+        getNews(selected),
+        url.pathname === '/news.json' ? getTrends() : null,
+      ]);
+      response.writeHead(!trends && failed.length && failed.length === selected.length ? 502 : 200, {
         'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store',
-      }).end(JSON.stringify({ articles, failed }));
+      }).end(JSON.stringify({ articles, failed, trends }));
       return;
     }
     const file = files.get(url.pathname);

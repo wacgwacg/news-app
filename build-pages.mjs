@@ -1,10 +1,11 @@
 import { copyFile, mkdir, writeFile } from 'node:fs/promises';
-import { getNews } from './feeds.mjs';
+import { getNews, getTrends } from './feeds.mjs';
 
-const news = await getNews();
+const [news, trends] = await Promise.all([getNews(), getTrends()]);
 if (!news.articles.length) throw new Error('No news available. Keep the previous deployment.');
 if (news.failed.length) console.warn('Could not fetch:', news.failed.join(', '));
-const snapshot = { ...news, updatedAt: new Date().toISOString() };
+if (!trends) console.warn('Could not fetch X trends');
+const snapshot = { ...news, trends, updatedAt: new Date().toISOString() };
 
 const output = new URL('./dist/', import.meta.url);
 await mkdir(output, { recursive: true });

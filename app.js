@@ -17,6 +17,7 @@ let articles = [];
 let pending;
 let failed = [];
 let updatedAt = '';
+let trends = null;
 let storageError = false;
 let activeTopic = '';
 let feedReady = false;
@@ -40,7 +41,7 @@ for (const [id, name] of Object.entries(labels)) {
 includeInput.value = preferences.include;
 excludeInput.value = preferences.exclude;
 
-for (const [topic, name] of [['', '主要'], ...Object.entries(labels)]) {
+for (const [topic, name] of [['', '主要'], ['x-trends', 'Xトレンド'], ...Object.entries(labels)]) {
   const button = document.createElement('button');
   button.type = 'button';
   button.textContent = name;
@@ -50,10 +51,13 @@ for (const [topic, name] of [['', '主要'], ...Object.entries(labels)]) {
     feedTabs.querySelector('[aria-pressed="true"]').setAttribute('aria-pressed', 'false');
     button.setAttribute('aria-pressed', 'true');
     activeTopic = topic;
+    refreshButton.hidden = !hasPreferences() && activeTopic !== 'x-trends';
     if (feedReady) render();
+    else if (!refreshButton.disabled) load();
   });
   feedTabs.append(button);
 }
+feedTabs.hidden = false;
 
 const normalize = value => value.normalize('NFKC').toLowerCase();
 const keywords = value => normalize(value).split(/[、,\n]/).map(word => word.trim()).filter(Boolean);
@@ -77,9 +81,25 @@ function setStatus(message) {
   statusText.textContent = storageError ? message + ' このブラウザでは設定を保存できません。' : message;
 }
 
+function formatTimestamp(value) {
+  const date = new Date(value);
+  return value && !Number.isNaN(date.getTime()) ? new Intl.DateTimeFormat('ja-JP', {
+    month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Tokyo',
+  }).format(date) : '';
+}
+
 function render() {
   articleList.replaceChildren();
-  if (activeTopic && preferences.topics.length && !preferences.topics.includes(activeTopic)) {
+  const isTrends = activeTopic === 'x-trends';
+  if (isTrends && !trends) {
+    setStatus('Xトレンドを取得できませんでした。「更新」を押して再度お試しください。');
+    return;
+  }
+  if (!isTrends && !hasPreferences()) {
+    setStatus('読みたいジャンルかキーワードを設定すると、記事が表示されます。');
+    return;
+  }
+  if (!isTrends && activeTopic && preferences.topics.length && !preferences.topics.includes(activeTopic)) {
     setStatus(`「${labels[activeTopic]}」を読むには「好みを設定」でこのジャンルを選んでください。`);
     return;
   }
@@ -87,11 +107,18 @@ function render() {
     setStatus(`「${labels[activeTopic]}」の記事を取得できませんでした。`);
     return;
   }
+  if (!isTrends && failed.length === (preferences.topics.length || Object.keys(labels).length)) {
+    setStatus('ニュースを取得できませんでした。接続を確認して「更新」を押してください。');
+    return;
+  }
   const include = keywords(preferences.include);
   const exclude = keywords(preferences.exclude);
   const hidden = new Set(preferences.hidden);
   let count = 0;
-  for (const article of articles) {
+  const entries = isTrends ? trends.items.map(title => ({
+    topic: 'x-trends', title, url: 'https://search.yahoo.co.jp/realtime/search?p=' + encodeURIComponent(title), summary: '',
+  })) : articles;
+  for (const article of entries) {
     if (activeTopic && article.topic !== activeTopic) continue;
     const content = normalize(article.title + '\n' + article.summary);
     if (hidden.has(article.url) || exclude.some(word => content.includes(word))) continue;
@@ -103,7 +130,7 @@ function render() {
     meta.className = 'meta';
     const date = new Date(article.date);
     const published = Number.isNaN(date.getTime()) ? '' : date.toLocaleDateString('ja-JP', { timeZone: 'Asia/Tokyo' });
-    meta.textContent = [labels[article.topic], 'Yahoo!ニュース', published].filter(Boolean).join(' · ');
+    meta.textContent = isTrends ? '日本のXトレンド' : [labels[article.topic], 'Yahoo!ニュース', published].filter(Boolean).join(' · ');
     const heading = document.createElement('h3');
     const link = document.createElement('a');
     link.href = article.url;
@@ -111,7 +138,7 @@ function render() {
     heading.append(link);
     const hide = document.createElement('button');
     hide.type = 'button';
-    hide.textContent = 'この記事を非表示';
+    hide.textContent = isTrends ? 'この話題を非表示' : 'この記事を非表示';
     hide.setAttribute('aria-label', article.title + 'を非表示');
     hide.addEventListener('click', () => {
       preferences.hidden.push(article.url);
@@ -121,6 +148,12 @@ function render() {
     });
     card.append(meta, heading, hide);
     articleList.append(card);
+  }
+  if (isTrends) {
+    const message = count ? `${count}件の話題` : '条件に合う話題はありません。';
+    const timestamp = formatTimestamp(trends.updatedAt);
+    setStatus(message + ' · 出典 Yahoo!リアルタイム検索' + (timestamp ? ` · ${timestamp}時点` : ''));
+    return;
   }
   const message = count ? `${count}件の記事` : '条件に合う記事はありません。';
   const timestamp = updatedAt ? ` · 最終取得 ${updatedAt}` : '';
@@ -132,9 +165,9 @@ async function load() {
   feedReady = false;
   articleList.replaceChildren();
   articles = [];
-  feedTabs.hidden = refreshButton.hidden = !hasPreferences();
+  refreshButton.hidden = !hasPreferences() && activeTopic !== 'x-trends';
   refreshButton.disabled = false;
-  if (!hasPreferences()) {
+  if (refreshButton.hidden) {
     showSettings(true);
     setStatus('読みたいジャンルかキーワードを設定すると、記事が表示されます。');
     return;
@@ -156,15 +189,12 @@ async function load() {
     articles = result.articles.filter(article => matchesTopic(article.topic))
       .sort((a, b) => (Date.parse(b.date) || 0) - (Date.parse(a.date) || 0));
     failed = result.failed.filter(matchesTopic);
-    if (failed.length === (selected.size || Object.keys(labels).length)) throw new Error('Feed unavailable');
-    const downloaded = new Date(result.updatedAt);
-    updatedAt = Number.isNaN(downloaded.getTime()) ? '' : new Intl.DateTimeFormat('ja-JP', {
-      month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Tokyo',
-    }).format(downloaded);
+    updatedAt = formatTimestamp(result.updatedAt);
+    trends = result.trends;
     feedReady = true;
     render();
   } catch {
-    if (!controller.signal.aborted) setStatus('ニュースを取得できませんでした。接続を確認して「更新」を押してください。');
+    if (!controller.signal.aborted) setStatus('データを取得できませんでした。接続を確認して「更新」を押してください。');
   } finally {
     if (!controller.signal.aborted) refreshButton.disabled = false;
   }
