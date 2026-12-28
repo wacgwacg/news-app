@@ -58,15 +58,17 @@ form > input { width: 100%; min-height: 44px; font-size: 16px; }
 button { font: inherit; font-size: .9rem; color: var(--accent); cursor: pointer; }
 button.primary { background: var(--accent); color: white; border-color: var(--accent); }
 button:disabled { opacity: .6; cursor: default; }
-#feed-tabs {
+.feed-controls {
   position: sticky;
   top: 0;
   z-index: 1;
+  background: #f6f5ef;
+}
+#feed-tabs {
   display: flex;
   gap: .3rem;
   overflow-x: auto;
   padding: .35rem .25rem;
-  background: #f6f5ef;
   border-bottom: 1px solid var(--line);
 }
 #feed-tabs button {
