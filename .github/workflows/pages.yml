@@ -30,6 +30,8 @@ jobs:
           node-version: '24'
       - uses: actions/configure-pages@v5
       - run: node build-pages.mjs
+        env:
+          PUBLISHED_NEWS_URL: https://wacgwacg.github.io/news-app/news.json
       - uses: actions/upload-pages-artifact@v3
         with:
           path: dist

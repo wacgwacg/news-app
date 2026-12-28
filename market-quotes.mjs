@@ -1,15 +1,19 @@
 const quoteOrigin = 'https://finance.yahoo.co.jp';
 const instruments = [
-  ['日経平均', '998407.O'],
+  ['日経平均', '998407.O', '^N225'],
   ['TOPIX', '998405.T'],
-  ['USD/JPY', 'USDJPY=X'],
-  ['S&P 500', '^GSPC'],
+  ['USD/JPY', 'USDJPY=X', 'JPY=X'],
+  ['S&P 500', '^GSPC', '^GSPC'],
 ];
 
-async function readQuote(symbol, url) {
+async function fetchQuotePage(url) {
   const response = await fetch(url, { signal: AbortSignal.timeout(6000) });
-  if (!response.ok) throw new Error('Quote page unavailable');
-  const html = await response.text();
+  if (!response.ok) throw new Error(`Quote page HTTP ${response.status}`);
+  return response.text();
+}
+
+async function readQuote(symbol, url) {
+  const html = await fetchQuotePage(url);
   // Decode the page's serialized data as JSON without executing its scripts.
   const chunks = html.matchAll(/self\.__next_f\.push\(\[1,("(?:[^"\\]|\\.)*")\]\)/g);
   const payload = Array.from(chunks, match => JSON.parse(match[1])).join('');
@@ -23,13 +27,41 @@ async function readQuote(symbol, url) {
   throw new Error('Quote value unavailable');
 }
 
+async function readBackupQuote(symbol, chartSymbol) {
+  if (!chartSymbol) {
+    const html = await fetchQuotePage(`${quoteOrigin}/stocks`);
+    const quote = [...html.matchAll(/\{"indexCode":"([^"]+)","name":"[^"]+"[^{}]*?"price":"([\d,.]+)"/g)]
+      .find(match => match[1] === symbol);
+    if (!quote) throw new Error('Index summary value unavailable');
+    return { value: quote[2] };
+  }
+  const url = `https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(chartSymbol)}`;
+  const chart = JSON.parse(await fetchQuotePage(url)).chart?.result?.[0]?.meta;
+  if (chart?.symbol !== chartSymbol || !Number.isFinite(chart.regularMarketPrice) || !Number.isFinite(chart.regularMarketTime)) {
+    throw new Error('Yahoo Finance chart value unavailable');
+  }
+  const digits = symbol === 'USDJPY=X' ? 4 : 2;
+  return {
+    value: new Intl.NumberFormat('en-US', { minimumFractionDigits: digits, maximumFractionDigits: digits })
+      .format(chart.regularMarketPrice),
+    updateDate: new Intl.DateTimeFormat('ja-JP', {
+      month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Tokyo',
+    }).format(chart.regularMarketTime * 1000),
+  };
+}
+
 export async function getMarketQuotes() {
-  return Promise.all(instruments.map(async ([name, symbol]) => {
+  return Promise.all(instruments.map(async ([name, symbol, chartSymbol]) => {
     const url = `${quoteOrigin}/quote/${encodeURIComponent(symbol)}`;
     try {
       return { name, url, ...await readQuote(symbol, url) };
-    } catch {
-      console.warn(`Could not fetch market quote: ${symbol}`);
+    } catch (error) {
+      console.warn(`Primary quote ${symbol}: ${error.message}`);
+    }
+    try {
+      return { name, url, ...await readBackupQuote(symbol, chartSymbol) };
+    } catch (error) {
+      console.warn(`Backup quote ${symbol}: ${error.message}`);
       return { name, url, value: null };
     }
   }));
