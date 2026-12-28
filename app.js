@@ -20,6 +20,8 @@ let searchableArticles = [];
 let pending;
 let failed = [];
 let updatedAt = '';
+let publishedAt = 0;
+let statusMessage = '';
 let trends = null;
 let storageError = false;
 let activeTopic = '';
@@ -82,7 +84,11 @@ function save() {
 }
 
 function setStatus(message) {
-  statusText.textContent = storageError ? message + ' このブラウザでは設定を保存できません。' : message;
+  statusMessage = message;
+  const stale = publishedAt && Date.now() - publishedAt >= 2 * updateInterval;
+  const freshness = stale ? ` 自動配信が遅れています（最終取得 ${updatedAt}）。` : '';
+  const storage = storageError ? ' このブラウザでは設定を保存できません。' : '';
+  statusText.textContent = message + freshness + storage;
 }
 
 function formatTimestamp(value) {
@@ -316,7 +322,7 @@ async function load(mode = 'initial') {
   const controller = new AbortController();
   pending = controller;
   lastCheck = Date.now();
-  if (mode !== 'automatic' || !feedReady) setStatus('ニュースを取得しています…');
+  if (mode === 'initial' || !feedReady) setStatus('データを取得しています…');
   const query = new URLSearchParams();
   preferences.topics.forEach(topic => query.append('topic', topic));
   query.set('refresh', String(Date.now()));
@@ -325,12 +331,18 @@ async function load(mode = 'initial') {
     if (!response.ok) throw new Error('Feed unavailable');
     const result = await response.json();
     if (controller.signal.aborted) return;
+    const timestamp = Date.parse(result.updatedAt);
+    if (mode !== 'initial' && feedReady && timestamp && timestamp <= publishedAt) {
+      setStatus(mode === 'manual' ? '新しいデータはまだ配信されていません。' : statusMessage);
+      return;
+    }
     renderMarket(result.market);
     const selected = new Set(preferences.topics);
     const matchesTopic = topic => !selected.size || selected.has(topic);
     searchableArticles = result.articles.sort((a, b) => (Date.parse(b.date) || 0) - (Date.parse(a.date) || 0));
     articles = searchableArticles.filter(article => matchesTopic(article.topic));
     failed = result.failed.filter(matchesTopic);
+    publishedAt = timestamp;
     updatedAt = formatTimestamp(result.updatedAt);
     trends = result.trends;
     feedReady = true;
