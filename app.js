@@ -9,6 +9,8 @@ const pullStatus = document.querySelector('#pull-status');
 const feedTabs = document.querySelector('#feed-tabs');
 const statusText = document.querySelector('#status');
 const articleList = document.querySelector('#articles');
+const market = document.querySelector('#market');
+const marketList = document.querySelector('#market-quotes');
 const includeInput = document.querySelector('#include');
 const excludeInput = document.querySelector('#exclude');
 const topics = document.querySelector('#topics');
@@ -64,7 +66,6 @@ feedTabs.hidden = false;
 const normalize = value => value.normalize('NFKC').toLowerCase();
 const keywords = value => normalize(value).split(/[、,\n]/).map(word => word.trim()).filter(Boolean);
 const hasPreferences = () => preferences.topics.length || keywords(preferences.include).length;
-const canLoad = () => hasPreferences() || activeTopic === 'x-trends';
 
 function showSettings(show) {
   settings.hidden = !show;
@@ -89,6 +90,29 @@ function formatTimestamp(value) {
   return value && !Number.isNaN(date.getTime()) ? new Intl.DateTimeFormat('ja-JP', {
     month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Tokyo',
   }).format(date) : '';
+}
+
+function renderMarket(quotes) {
+  if (!quotes?.length) return;
+  const items = quotes.map(quote => {
+    const item = document.createElement('li');
+    const link = document.createElement('a');
+    link.href = quote.url;
+    const name = document.createElement('span');
+    name.className = 'market-name';
+    name.textContent = quote.name;
+    const value = document.createElement('strong');
+    value.className = 'market-value';
+    value.textContent = quote.value || '—';
+    const time = document.createElement('span');
+    time.className = 'market-time';
+    time.textContent = quote.value ? [quote.updateDate, quote.delayMinutes > 0 && `${quote.delayMinutes}分遅延`].filter(Boolean).join(' · ') : '取得できません';
+    link.append(name, value, time);
+    item.append(link);
+    return item;
+  });
+  marketList.replaceChildren(...items);
+  market.hidden = false;
 }
 
 function relatedNews(title, exclude, hidden) {
@@ -271,11 +295,6 @@ async function load(mode = 'initial') {
     feedReady = false;
     articleList.replaceChildren();
   }
-  if (!canLoad()) {
-    showSettings(true);
-    setStatus('読みたいジャンルかキーワードを設定すると、記事が表示されます。');
-    return;
-  }
   const controller = new AbortController();
   pending = controller;
   lastCheck = Date.now();
@@ -288,6 +307,7 @@ async function load(mode = 'initial') {
     if (!response.ok) throw new Error('Feed unavailable');
     const result = await response.json();
     if (controller.signal.aborted) return;
+    renderMarket(result.market);
     const selected = new Set(preferences.topics);
     const matchesTopic = topic => !selected.size || selected.has(topic);
     searchableArticles = result.articles.sort((a, b) => (Date.parse(b.date) || 0) - (Date.parse(a.date) || 0));
@@ -316,7 +336,7 @@ function endPull() {
 
 window.addEventListener('touchstart', event => {
   endPull();
-  if (window.scrollY > 0 || event.touches.length !== 1 || !canLoad() || pending) return;
+  if (window.scrollY > 0 || event.touches.length !== 1 || pending) return;
   if (event.target.closest('input, textarea, select')) return;
   const touch = event.touches[0];
   pull = { x: touch.clientX, y: touch.clientY, ready: false };
@@ -342,7 +362,7 @@ window.addEventListener('touchend', () => {
 window.addEventListener('touchcancel', endPull, { passive: true });
 
 function autoUpdate() {
-  if (!document.hidden && canLoad()) load('automatic');
+  if (!document.hidden) load('automatic');
 }
 
 window.setInterval(autoUpdate, updateInterval);

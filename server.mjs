@@ -3,6 +3,7 @@ import { readFile } from 'node:fs/promises';
 import { networkInterfaces } from 'node:os';
 
 import { getNews, getTrends, topics } from './feeds.mjs';
+import { getMarketQuotes } from './market-quotes.mjs';
 
 const files = new Map([
   ['/', ['index.html', 'text/html']],
@@ -20,13 +21,14 @@ const server = createServer(async (request, response) => {
     if (url.pathname === '/api/news' || url.pathname === '/news.json') {
       const requested = new Set(url.searchParams.getAll('topic'));
       const selected = topics.filter(topic => !requested.size || requested.has(topic));
-      const [{ articles, failed }, trends] = await Promise.all([
+      const [{ articles, failed }, trends, market] = await Promise.all([
         getNews(selected),
         url.pathname === '/news.json' ? getTrends() : null,
+        url.pathname === '/news.json' ? getMarketQuotes() : null,
       ]);
-      response.writeHead(!trends && failed.length && failed.length === selected.length ? 502 : 200, {
+      response.writeHead(!trends && !market?.some(quote => quote.value) && failed.length && failed.length === selected.length ? 502 : 200, {
         'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store',
-      }).end(JSON.stringify({ articles, failed, trends }));
+      }).end(JSON.stringify({ articles, failed, trends, market }));
       return;
     }
     const file = files.get(url.pathname);
